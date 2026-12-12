@@ -3,7 +3,7 @@ name: Regression checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, feat/auto-streak]
   workflow_dispatch:
 
 permissions:
@@ -35,6 +35,13 @@ jobs:
       - name: Verify debug packages
         run: |
           python3 tools/verify-packages.py app/build/outputs/apk/xposed/debug/*.apk app/build/outputs/zygisk/debug/*.zip
+      - name: Upload verified Zygisk debug ZIP
+        if: github.event_name != 'pull_request' && github.event.repository.fork
+        uses: actions/upload-artifact@v7
+        with:
+          path: app/build/outputs/zygisk/debug/*.zip
+          archive: false
+          if-no-files-found: error
       - name: Compile KSP registration fixtures
         run: python3 tools/test-action-processor.py
       - uses: actions/upload-artifact@v7
