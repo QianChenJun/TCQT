@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -34,10 +35,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.owo233.tcqt.core.action.ActionUiType
 import com.owo233.tcqt.core.config.ModuleThemeMode
+import com.owo233.tcqt.core.config.StreakPlan
 import com.owo233.tcqt.core.env.HookEnv
 import com.owo233.tcqt.core.env.PlatformTools
 import com.owo233.tcqt.core.env.TCQTBuild
 import com.owo233.tcqt.core.hook.HookEngineManager
+import com.owo233.tcqt.host.service.StreakJournal
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.owo233.tcqt.ui.component.AdaptiveContent
 import com.owo233.tcqt.ui.component.PreferenceSegment
 import com.owo233.tcqt.ui.component.horizontalSafePadding
@@ -371,6 +376,25 @@ private fun LazyListScope.featureDetail(
         }
     }
     if (item.initReady) {
+        if (item.key == StreakPlan.KEY) {
+            item(key = "streak_import") {
+                val owner = viewModel.streakOwner
+                val raw = item.textAreas.first { it.key == StreakPlan.TARGETS }.value
+                val summary by produceState("读取今日状态…", owner, raw) {
+                    value = withContext(Dispatchers.IO) {
+                        runCatching { StreakJournal.summary(owner, raw) }.getOrDefault("今日状态读取失败")
+                    }
+                }
+                PreferenceSegment(first = true, last = true) {
+                    ArrowPreference(
+                        title = "从 Elaris 导入续火设置",
+                        summary = summary,
+                        insideMargin = SettingsRowPadding,
+                        onClick = viewModel::importStreak,
+                    )
+                }
+            }
+        }
         val fieldCount = item.optionGroups.size + item.sliders.size + item.textAreas.size
         if (fieldCount > 0) settingsGroupTitle("选项")
         itemsIndexed(item.optionGroups, key = { _, group -> "option:${group.key}" }) { index, group ->

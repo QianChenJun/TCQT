@@ -13,12 +13,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.owo233.tcqt.core.action.ActionUiType
 import com.owo233.tcqt.core.config.PngIconCodec
+import com.owo233.tcqt.core.config.StreakPlan
 import com.owo233.tcqt.core.config.TCQTSetting
 import com.owo233.tcqt.core.dexkit.DexKitCache
 import com.owo233.tcqt.core.env.Toasts
 import com.owo233.tcqt.core.log.ActionErrorStore
 import com.owo233.tcqt.core.log.Log
 import com.owo233.tcqt.host.service.AntiRecallConfig
+import com.owo233.tcqt.host.service.StreakJournal
 import com.owo233.tcqt.ui.settings.model.CategoryNode
 import com.owo233.tcqt.ui.settings.model.CategoryUiState
 import com.owo233.tcqt.ui.settings.model.FeatureErrorUiState
@@ -291,7 +293,41 @@ class SettingViewModel : ViewModel() {
 
     fun importPngIcon(resolver: ContentResolver, uri: Uri?) = pngImport.receive(uri?.let { resolver to it })
 
+    internal fun importStreak() {
+        val plan = runCatching { StreakPlan.fromElaris(StreakJournal.legacy.all) }.getOrElse {
+            Toasts.error(if (it is IllegalArgumentException) it.message.orEmpty() else "读取续火设置失败")
+            return
+        }
+        setTextValue(StreakPlan.TARGETS, plan.targets.serialize())
+        setTextValue(StreakPlan.MESSAGE, plan.message)
+        setTextValue(StreakPlan.TIME, plan.time.toString())
+        Toasts.info("已填入续火草稿，请核对对象、消息和时间后保存")
+    }
+
+    internal val streakOwner get() = editSession.string(StreakPlan.OWNER)
+
     fun saveChanges(): Boolean = runCatching {
+        if (editSession.boolean(StreakPlan.KEY) && listOf(
+                StreakPlan.KEY, StreakPlan.TARGETS, StreakPlan.MESSAGE, StreakPlan.TIME
+            ).any(editSession::hasChange)) {
+            val account = StreakJournal.account()
+            if (account == null) {
+                Toasts.error("请先登录需要续火的 QQ 账号")
+                return false
+            }
+            if (streakOwner.isNotBlank() && streakOwner != account && !editSession.hasChange(StreakPlan.TARGETS)) {
+                Toasts.error("续火已绑定其他账号，请为当前账号重新选择对象")
+                return false
+            }
+            try {
+                StreakPlan.parse(effectiveString(StreakPlan.TARGETS), effectiveString(StreakPlan.MESSAGE),
+                    effectiveString(StreakPlan.TIME))
+            } catch (error: IllegalArgumentException) {
+                Toasts.error(error.message.orEmpty())
+                return false
+            }
+            editSession.update(StreakPlan.OWNER, account)
+        }
         editSession.save(TCQTSetting::applyEdits)
         search.commitQueries()
         true

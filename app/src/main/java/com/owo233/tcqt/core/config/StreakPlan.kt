@@ -1,0 +1,79 @@
+package com.owo233.tcqt.core.config
+
+import kotlinx.serialization.Serializable
+import java.time.LocalTime
+
+internal data class StreakPlan(
+    val targets: ContactTargetSelection,
+    val message: String,
+    val time: LocalTime,
+) {
+    val tokens = targets.toCompactTokens().split(',')
+
+    fun due(owner: String, account: String?, now: LocalTime): Boolean =
+        owner.isNotBlank() && owner == account && now >= time
+
+    companion object {
+        const val KEY = "auto_streak"
+        const val TARGETS = "$KEY.targets"
+        const val MESSAGE = "$KEY.message"
+        const val TIME = "$KEY.time"
+        const val OWNER = "$KEY.owner"
+
+        fun parse(raw: String, text: String, clock: String): StreakPlan {
+            val targets = ContactTargetSelection.parse(raw)
+            require(!targets.isEmpty()) { "请选择续火对象" }
+            require(targets.friendUids.all { it.startsWith("u_") && it.length > 2 }) {
+                "好友缺少 NT UID，请重新选择"
+            }
+            val message = text.trim().replace(Regex("\\s+"), " ")
+            require(message.length in 1..120) { "续火消息需为 1 至 120 个字符" }
+            val time = clock.trim()
+            require(time.matches(Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]"))) {
+                "续火时间请使用 24 小时制 HH:mm"
+            }
+            return StreakPlan(targets, message, LocalTime.parse(time))
+        }
+
+        fun fromElaris(values: Map<String, *>): StreakPlan {
+            val raw = values["keep_fire_groups"] as? String
+            require(!raw.isNullOrBlank()) { "没有找到 Elaris 续火名单" }
+            val tokens = raw.split(',', ';', '\n', '，', '；').map { it.trim() }.filter { it.isNotEmpty() }
+            val converted = tokens.joinToString(",") { token ->
+                when {
+                    token.startsWith("u:u_") -> "f:" + token.drop(2)
+                    token.matches(Regex("g:[0-9]+")) -> token
+                    else -> throw IllegalArgumentException("旧名单包含无法识别的对象，请手动选择")
+                }
+            }
+            return parse(converted, values["keep_fire_message"] as? String ?: "",
+                values["keep_fire_time"] as? String ?: "00:00")
+        }
+    }
+}
+
+internal fun legacyStreakKey(token: String) =
+    "keep_fire_done_" + if (token.startsWith("f:")) "u:" + token.drop(2) else token
+
+@Serializable
+internal data class StreakRecord(
+    val day: String,
+    val attempts: Int,
+    val state: State,
+    val retryAt: Long = 0,
+) {
+    enum class State { UNKNOWN, SENT, FAILED }
+
+    // Persist UNKNOWN before handing off to QQ. A lost callback or process death must not cause a resend.
+    fun reserve(today: String, now: Long): StreakRecord? {
+        val count = if (day == today) attempts else 0
+        if (count > 0 && (state != State.FAILED || count >= 6 || now < retryAt)) return null
+        return StreakRecord(today, count + 1, State.UNKNOWN)
+    }
+
+    fun finish(code: Int?, now: Long) = when (code) {
+        null -> this
+        0 -> copy(state = State.SENT)
+        else -> copy(state = State.FAILED, retryAt = now + 300_000)
+    }
+}
