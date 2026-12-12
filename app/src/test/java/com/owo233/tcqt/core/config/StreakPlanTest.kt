@@ -9,6 +9,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 
 class StreakPlanTest {
@@ -20,6 +21,47 @@ class StreakPlanTest {
     private val plan = StreakPlan.fromElaris(legacy)
     private val day = "20261213"
     private val fresh = StreakRecord(day, 0, StreakRecord.State.UNKNOWN)
+
+    @Test
+    fun manualTestOnlySendsToChosenRecipientAndReportsCallback() = runBlocking {
+        val calls = mutableListOf<Pair<String, String>>()
+        for ((code, hint) in listOf(0 to "成功", 17 to "错误码 17", null to "超时")) {
+            val result = plan.testOnce("100", "f:u_test", { "100" }) { token, text ->
+                suspend { calls.add(token to text); code }
+            }
+            assertTrue(hint in result)
+        }
+        assertEquals(List(3) { "f:u_test" to "hello world" }, calls)
+    }
+
+    @Test
+    fun testBlocksUnlistedPeerAndAccountSwitchBeforeDispatch() = runBlocking {
+        val unexpected: (String, String) -> suspend () -> Int? = { _, _ -> error("unexpected preparation") }
+        assertTrue("重新选择" in plan.testOnce("100", "g:999999", { "100" }, unexpected))
+        assertTrue("未发送" in plan.testOnce("100", "f:u_test", { "200" }, unexpected))
+        var current = "100"
+        val result = plan.testOnce("100", "g:123456", { current }) { _, _ ->
+            current = "200"
+            suspend { error("sent after account switch") }
+        }
+        assertTrue("未发送" in result)
+    }
+
+    @Test
+    fun importedCompletionIsSkippedButDistinctFromLocalSuccess() {
+        val old = StreakRecord(day, 1, StreakRecord.State.INHERITED)
+        assertNull(old.reserve(day, 0))
+        assertEquals(1, old.reserve("20261214", 0)?.attempts)
+        assertFalse(old.state == StreakRecord.State.SENT)
+    }
+
+    @Test
+    fun everyWheelSelectionRoundTrips() {
+        for (hour in 0..23) for (minute in 0..59) {
+            val time = LocalTime.of(hour, minute)
+            assertEquals(time, StreakPlan.parse("g:123456", "test", time.toString()).time)
+        }
+    }
 
     @Test
     fun pickerAndTextFieldsAreInGeneratedCatalog() {

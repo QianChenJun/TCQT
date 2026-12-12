@@ -13,6 +13,22 @@ internal data class StreakPlan(
     fun due(owner: String, account: String?, now: LocalTime): Boolean =
         owner.isNotBlank() && owner == account && now >= time
 
+    // A manual test is independent of the schedule and must never reserve a daily attempt.
+    suspend fun testOnce(
+        owner: String, token: String, currentAccount: () -> String?,
+        prepare: (String, String) -> suspend () -> Int?,
+    ): String {
+        if (token !in tokens) return "对象已变更，请重新选择"
+        if (owner.isBlank() || owner != currentAccount()) return "账号不符，未发送"
+        val send = prepare(token, message)
+        if (owner != currentAccount()) return "账号已切换，未发送"
+        return when (val code = send()) {
+            0 -> "QQ 返回发送成功，请在会话中核对"
+            null -> "等待回调超时，结果待核实，请勿重复发送"
+            else -> "QQ 返回失败，错误码 $code"
+        }
+    }
+
     companion object {
         const val KEY = "auto_streak"
         const val TARGETS = "$KEY.targets"
@@ -62,7 +78,7 @@ internal data class StreakRecord(
     val state: State,
     val retryAt: Long = 0,
 ) {
-    enum class State { UNKNOWN, SENT, FAILED }
+    enum class State { UNKNOWN, SENT, FAILED, INHERITED }
 
     // Persist UNKNOWN before handing off to QQ. A lost callback or process death must not cause a resend.
     fun reserve(today: String, now: Long): StreakRecord? {

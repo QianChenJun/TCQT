@@ -28,7 +28,7 @@ internal object StreakJournal {
     fun day(): String = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
 
     fun summary(owner: String, raw: String): String {
-        if (owner.isEmpty()) return "仅填入对象、消息和时间，启用后绑定当前账号"
+        if (owner.isEmpty()) return "启用并保存后绑定当前账号"
         val prefix = "账号尾号 ${owner.takeLast(4)}"
         if (account() != owner) return "$prefix · 当前账号不符，已暂停"
         val targets = ContactTargetSelection.parse(raw)
@@ -36,9 +36,12 @@ internal object StreakJournal {
         val today = day()
         val records = targets.toCompactTokens().split(',').map { read(owner, it, today) }
         val sent = records.count { it.state == StreakRecord.State.SENT }
+        val inherited = records.count { it.state == StreakRecord.State.INHERITED }
         val unknown = records.count { it.attempts > 0 && it.state == StreakRecord.State.UNKNOWN }
         val failed = records.count { it.state == StreakRecord.State.FAILED }
-        return "$prefix · 今日成功 $sent/${records.size}，失败 $failed，待核实 $unknown"
+        val pending = records.size - sent - inherited - unknown - failed
+        return "$prefix · 共 ${records.size} 个对象\nTCQT 发送成功 $sent，待发送 $pending，失败 $failed，待核实 $unknown" +
+            if (inherited > 0) "\n沿用 Elaris 完成记录 $inherited，今日跳过" else ""
     }
 
     fun read(owner: String, token: String, today: String): StreakRecord {
@@ -47,7 +50,7 @@ internal object StreakJournal {
         if (saved?.state == StreakRecord.State.SENT) return saved
         // Respect today's per-recipient success even if the old module was just deactivated.
         val done = legacy.getString(legacyStreakKey(token), null) == today
-        return if (done) StreakRecord(today, 1, StreakRecord.State.SENT)
+        return if (done) StreakRecord(today, 1, StreakRecord.State.INHERITED)
         else saved ?: StreakRecord(today, 0, StreakRecord.State.UNKNOWN)
     }
 

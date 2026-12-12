@@ -8,15 +8,9 @@ import com.owo233.tcqt.core.dexkit.DexKitTask
 import com.owo233.tcqt.core.log.Log
 import com.owo233.tcqt.core.sync.ModuleScope
 import com.owo233.tcqt.host.service.StreakJournal
-import com.tencent.mobileqq.qroute.QRoute
-import com.tencent.mobileqq.qroute.QRouteApi
-import com.tencent.qqnt.kernel.nativeinterface.MsgElement
-import com.tencent.qqnt.kernelpublic.nativeinterface.Contact
-import com.tencent.qqnt.msg.api.IMsgService
-import kotlinx.coroutines.CompletableDeferred
+import com.owo233.tcqt.host.service.StreakSender
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withTimeoutOrNull
 import org.luckypray.dexkit.query.FindMethod
 import org.luckypray.dexkit.query.base.BaseMatcher
 import java.time.LocalTime
@@ -25,7 +19,7 @@ import java.time.LocalTime
 object AutoStreak : Feature(
     key = "auto_streak",
     name = "自动续火",
-    desc = "每天用绑定账号向所选好友和群发送一次文字。QQ 未运行时当天启动后补发。启用前请先停用 Elaris。",
+    desc = "每天向选中的好友和群发送一次消息。切换账号后暂停，QQ 当天启动后可补发。",
     uiSection = Section.MESSAGE_ACTIONS,
     requires = Requires(ntOnly = true, host = Requires.Host.QQOnly),
 ), DexKitTask {
@@ -34,10 +28,8 @@ object AutoStreak : Feature(
     private val time by stringOption("time", "每日发送时间", defaultValue = "00:01", placeholder = "HH:mm")
     private val owner by stringOption("owner", "绑定账号", isHide = true)
 
-    private const val TEXT_FACTORY = "autoStreakTextFactory"
-
     override fun getQueryMap(): Map<String, BaseMatcher> = mapOf(
-        TEXT_FACTORY to FindMethod().apply {
+        StreakSender.TEXT_FACTORY to FindMethod().apply {
             matcher {
                 declaredClass("com.tencent.qqnt.msg.api.IMsgUtilApi")
                 name("createTextElement")
@@ -69,12 +61,7 @@ object AutoStreak : Feature(
             val reserved = record.reserve(today, System.currentTimeMillis()) ?: continue
             if (!canRun() || account != owner || plan != StreakPlan.parse(targets, message, time)) return
 
-            val contact = Contact(if (token.startsWith("g:")) 2 else 1, token.drop(2), "")
-            val factory = requireMethod(TEXT_FACTORY)
-            val api = QRoute.api(factory.declaringClass.asSubclass(QRouteApi::class.java))
-            val element = factory.invoke(api, plan.message) as MsgElement
-            val service = QRoute.api(IMsgService::class.java)
-            val result = CompletableDeferred<Int>()
+            val send = StreakSender.prepare(token, plan.message)
             if (StreakJournal.day() != today || !plan.due(account, StreakJournal.account(), LocalTime.now())) return
 
             StreakJournal.write(account, token, reserved)
@@ -83,8 +70,7 @@ object AutoStreak : Feature(
                 return
             }
             // Only a definitive failure may be retried. Never probe a second sendMsg overload.
-            service.sendMsg(contact, arrayListOf(element)) { code, _ -> result.complete(code) }
-            val code = withTimeoutOrNull(5_000L) { result.await() }
+            val code = send()
             val finished = reserved.finish(code, System.currentTimeMillis())
             StreakJournal.write(account, token, finished)
             Log.i("自动续火：${finished.state}，第 ${finished.attempts} 次，返回码 ${code ?: "超时"}")

@@ -21,6 +21,7 @@ import com.owo233.tcqt.core.log.ActionErrorStore
 import com.owo233.tcqt.core.log.Log
 import com.owo233.tcqt.host.service.AntiRecallConfig
 import com.owo233.tcqt.host.service.StreakJournal
+import com.owo233.tcqt.host.service.StreakSender
 import com.owo233.tcqt.ui.settings.model.CategoryNode
 import com.owo233.tcqt.ui.settings.model.CategoryUiState
 import com.owo233.tcqt.ui.settings.model.FeatureErrorUiState
@@ -305,6 +306,32 @@ class SettingViewModel : ViewModel() {
     }
 
     internal val streakOwner get() = editSession.string(StreakPlan.OWNER)
+
+    internal var testingStreak by mutableStateOf(false)
+        private set
+    internal var streakTestResult by mutableStateOf("")
+        private set
+
+    internal fun testStreak(plan: StreakPlan, token: String, owner: String) {
+        if (testingStreak) return
+        testingStreak = true
+        streakTestResult = ""
+        viewModelScope.launch {
+            try {
+                streakTestResult = withContext(Dispatchers.IO) {
+                    plan.testOnce(owner, token, StreakJournal::account, StreakSender::prepare)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: NoSuchMethodException) {
+                streakTestResult = "未找到 QQ 文本接口，请重新扫描 DexKit"
+            } catch (error: Throwable) {
+                streakTestResult = "发送异常（${error.javaClass.simpleName}），请核对会话"
+            } finally {
+                testingStreak = false
+            }
+        }
+    }
 
     fun saveChanges(): Boolean = runCatching {
         if (editSession.boolean(StreakPlan.KEY) && listOf(

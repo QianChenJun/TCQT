@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -40,9 +39,6 @@ import com.owo233.tcqt.core.env.HookEnv
 import com.owo233.tcqt.core.env.PlatformTools
 import com.owo233.tcqt.core.env.TCQTBuild
 import com.owo233.tcqt.core.hook.HookEngineManager
-import com.owo233.tcqt.host.service.StreakJournal
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import com.owo233.tcqt.ui.component.AdaptiveContent
 import com.owo233.tcqt.ui.component.PreferenceSegment
 import com.owo233.tcqt.ui.component.horizontalSafePadding
@@ -377,22 +373,8 @@ private fun LazyListScope.featureDetail(
     }
     if (item.initReady) {
         if (item.key == StreakPlan.KEY) {
-            item(key = "streak_import") {
-                val owner = viewModel.streakOwner
-                val raw = item.textAreas.first { it.key == StreakPlan.TARGETS }.value
-                val summary by produceState("读取今日状态…", owner, raw) {
-                    value = withContext(Dispatchers.IO) {
-                        runCatching { StreakJournal.summary(owner, raw) }.getOrDefault("今日状态读取失败")
-                    }
-                }
-                PreferenceSegment(first = true, last = true) {
-                    ArrowPreference(
-                        title = "从 Elaris 导入续火设置",
-                        summary = summary,
-                        insideMargin = SettingsRowPadding,
-                        onClick = viewModel::importStreak,
-                    )
-                }
+            item(key = "streak_controls") {
+                StreakControls(item, viewModel)
             }
         }
         val fieldCount = item.optionGroups.size + item.sliders.size + item.textAreas.size
@@ -424,6 +406,9 @@ private fun LazyListScope.featureDetail(
                     }
                     area.isColor -> ColorPreference(area = area) { viewModel.setTextValue(area.key, it) }
                     area.isContactPicker -> ContactPickerPreference(area = area) { viewModel.openContactPicker(area.key) }
+                    area.key == StreakPlan.TIME -> StreakTimePreference(area.value) {
+                        viewModel.setTextValue(area.key, it)
+                    }
                     else -> {
                         Box(Modifier.padding(16.dp)) {
                             FeatureTextArea(area, repositionKey = Unit) { viewModel.setTextValue(area.key, it) }
