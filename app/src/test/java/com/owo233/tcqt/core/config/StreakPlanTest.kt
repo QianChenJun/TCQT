@@ -1,5 +1,6 @@
 package com.owo233.tcqt.core.config
 
+import com.owo233.tcqt.host.service.StreakJournal
 import com.owo233.tcqt.ui.settings.FeatureCatalog
 import java.time.LocalTime
 import kotlin.test.Test
@@ -13,12 +14,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 
 class StreakPlanTest {
-    private val legacy = mapOf(
-        "keep_fire_groups" to "g:123456\nu:u_test\ng:123456",
-        "keep_fire_message" to " hello\n  world ",
-        "keep_fire_time" to "00:01",
-    )
-    private val plan = StreakPlan.fromElaris(legacy)
+    private val plan = StreakPlan.parse("g:123456,f:u_test,g:123456", " hello\n  world ", "00:01")
     private val day = "20261213"
     private val fresh = StreakRecord(day, 0, StreakRecord.State.UNKNOWN)
 
@@ -53,6 +49,14 @@ class StreakPlanTest {
         assertNull(old.reserve(day, 0))
         assertEquals(1, old.reserve("20261214", 0)?.attempts)
         assertFalse(old.state == StreakRecord.State.SENT)
+        assertEquals("已发送 0 · 待发送 1 · 已跳过 1", StreakJournal.statusText(listOf(old, fresh)))
+    }
+
+    @Test
+    fun summarySeparatesPendingFailedAndUnknown() {
+        val attempt = assertNotNull(fresh.reserve(day, 0))
+        val records = listOf(fresh, attempt, attempt.finish(1, 0), attempt.finish(0, 0))
+        assertEquals("已发送 1 · 待发送 1 · 失败 1 · 待核实 1", StreakJournal.statusText(records))
     }
 
     @Test
@@ -72,7 +76,7 @@ class StreakPlanTest {
     }
 
     @Test
-    fun importsOnlyExplicitContactsAndPreservesDoneKeys() {
+    fun savedContactsRoundTripAndPreserveDoneKeys() {
         assertEquals(listOf("g:123456", "f:u_test"), plan.tokens)
         assertEquals("hello world", plan.message)
         assertEquals("keep_fire_done_u:u_test", legacyStreakKey(plan.tokens.last()))
@@ -82,9 +86,9 @@ class StreakPlanTest {
 
     @Test
     fun rejectsAmbiguousTargetsAndInvalidInputs() {
-        for (raw in listOf("u:123456", "unknown", "", "g:123456\nu:123456")) {
+        for (raw in listOf("u:123456", "unknown", "", "g:123456,f:123456")) {
             assertFailsWith<IllegalArgumentException> {
-                StreakPlan.fromElaris(legacy + ("keep_fire_groups" to raw))
+                StreakPlan.parse(raw, "abc", "00:01")
             }
         }
         for (time in listOf("24:00", "00:60", "12:00:00", "1:30")) {

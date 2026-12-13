@@ -3,6 +3,7 @@ package com.owo233.tcqt.ui.settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -12,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.owo233.tcqt.core.config.StreakPlan
 import com.owo233.tcqt.core.env.Toasts
 import com.owo233.tcqt.host.service.AccountContactsRepository
@@ -66,11 +68,6 @@ internal fun StreakControls(item: FeatureItemUiState, model: SettingViewModel) {
     val raw = field(StreakPlan.TARGETS)
     val message = field(StreakPlan.MESSAGE)
     val owner = model.streakOwner
-    val canImport by produceState(false, owner, raw, message) {
-        value = owner.isEmpty() && raw.isBlank() && message.isBlank() && withContext(Dispatchers.IO) {
-            !StreakJournal.legacy.getString("keep_fire_groups", null).isNullOrBlank()
-        }
-    }
     val summary by produceState("正在读取…", owner, raw) {
         while (true) {
             value = withContext(Dispatchers.IO) {
@@ -80,14 +77,8 @@ internal fun StreakControls(item: FeatureItemUiState, model: SettingViewModel) {
         }
     }
     var test by remember { mutableStateOf<Pair<StreakPlan, String>?>(null) }
-    Column {
-        if (canImport) {
-            PreferenceSegment(first = true, last = false) {
-                ArrowPreference(title = "从 Elaris 导入续火设置", summary = "请先停用旧模块以免重复发送",
-                    insideMargin = SettingsRowPadding, onClick = model::importStreak)
-            }
-        }
-        PreferenceSegment(first = !canImport, last = false) {
+    Column(Modifier.padding(top = 12.dp)) {
+        PreferenceSegment(first = true, last = false) {
             BasicComponent(insideMargin = SettingsRowPadding) {
                 Text("今日续火状态", style = MiuixTheme.textStyles.headline1)
                 Text(summary, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceSecondary)

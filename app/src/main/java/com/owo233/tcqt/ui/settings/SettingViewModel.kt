@@ -294,17 +294,6 @@ class SettingViewModel : ViewModel() {
 
     fun importPngIcon(resolver: ContentResolver, uri: Uri?) = pngImport.receive(uri?.let { resolver to it })
 
-    internal fun importStreak() {
-        val plan = runCatching { StreakPlan.fromElaris(StreakJournal.legacy.all) }.getOrElse {
-            Toasts.error(if (it is IllegalArgumentException) it.message.orEmpty() else "读取续火设置失败")
-            return
-        }
-        setTextValue(StreakPlan.TARGETS, plan.targets.serialize())
-        setTextValue(StreakPlan.MESSAGE, plan.message)
-        setTextValue(StreakPlan.TIME, plan.time.toString())
-        Toasts.info("已填入续火草稿，请核对对象、消息和时间后保存")
-    }
-
     internal val streakOwner get() = editSession.string(StreakPlan.OWNER)
 
     internal var testingStreak by mutableStateOf(false)

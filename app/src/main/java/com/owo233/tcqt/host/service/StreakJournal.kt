@@ -17,7 +17,7 @@ internal object StreakJournal {
         SettingsStore(File(HookEnv.moduleDataPath, "auto_streak"), "daily")
     }
 
-    val legacy get() = HookEnv.hostAppContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val legacy get() = HookEnv.hostAppContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     // Unlike QQInterfaces.appRuntime, never block the settings thread while QQ is logging in.
     fun account(): String? = runCatching {
@@ -35,13 +35,22 @@ internal object StreakJournal {
         if (targets.isEmpty()) return "$prefix · 未选择对象"
         val today = day()
         val records = targets.toCompactTokens().split(',').map { read(owner, it, today) }
+        return "$prefix · 共 ${records.size} 个对象\n${statusText(records)}"
+    }
+
+    internal fun statusText(records: List<StreakRecord>): String {
         val sent = records.count { it.state == StreakRecord.State.SENT }
-        val inherited = records.count { it.state == StreakRecord.State.INHERITED }
+        val skipped = records.count { it.state == StreakRecord.State.INHERITED }
         val unknown = records.count { it.attempts > 0 && it.state == StreakRecord.State.UNKNOWN }
         val failed = records.count { it.state == StreakRecord.State.FAILED }
-        val pending = records.size - sent - inherited - unknown - failed
-        return "$prefix · 共 ${records.size} 个对象\nTCQT 发送成功 $sent，待发送 $pending，失败 $failed，待核实 $unknown" +
-            if (inherited > 0) "\n沿用 Elaris 完成记录 $inherited，今日跳过" else ""
+        val pending = records.size - sent - skipped - unknown - failed
+        return buildList {
+            add("已发送 $sent")
+            add("待发送 $pending")
+            if (failed > 0) add("失败 $failed")
+            if (unknown > 0) add("待核实 $unknown")
+            if (skipped > 0) add("已跳过 $skipped")
+        }.joinToString(" · ")
     }
 
     fun read(owner: String, token: String, today: String): StreakRecord {

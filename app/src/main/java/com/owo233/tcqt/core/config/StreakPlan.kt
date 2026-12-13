@@ -50,21 +50,6 @@ internal data class StreakPlan(
             }
             return StreakPlan(targets, message, LocalTime.parse(time))
         }
-
-        fun fromElaris(values: Map<String, *>): StreakPlan {
-            val raw = values["keep_fire_groups"] as? String
-            require(!raw.isNullOrBlank()) { "没有找到 Elaris 续火名单" }
-            val tokens = raw.split(',', ';', '\n', '，', '；').map { it.trim() }.filter { it.isNotEmpty() }
-            val converted = tokens.joinToString(",") { token ->
-                when {
-                    token.startsWith("u:u_") -> "f:" + token.drop(2)
-                    token.matches(Regex("g:[0-9]+")) -> token
-                    else -> throw IllegalArgumentException("旧名单包含无法识别的对象，请手动选择")
-                }
-            }
-            return parse(converted, values["keep_fire_message"] as? String ?: "",
-                values["keep_fire_time"] as? String ?: "00:00")
-        }
     }
 }
 
